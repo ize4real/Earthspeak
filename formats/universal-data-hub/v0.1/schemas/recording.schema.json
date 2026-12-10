@@ -1,0 +1,145 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://spec.earthspeak.org/schemas/recording.schema.json",
+  "title": "EarthSpeak Recording",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recording_id",
+    "media",
+    "time_utc",
+    "license"
+  ],
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "pattern": "^0\\.1\\.\\d+$"
+    },
+    "maintainer": {
+      "type": "string"
+    },
+    "organization": {
+      "type": "string"
+    },
+    "recording_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "media": {
+      "type": "object",
+      "required": [
+        "path",
+        "sr_hz"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sr_hz": {
+          "type": "integer",
+          "minimum": 8000,
+          "maximum": 384000
+        },
+        "bit_depth": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 64
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "mic": {
+          "type": "string"
+        },
+        "gain_db": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "time_utc": {
+      "type": "string"
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "alt_m": {
+          "type": "number"
+        },
+        "geoprivacy": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "blur_3dp",
+            "private"
+          ]
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "habitat": {
+          "type": "string"
+        },
+        "weather": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "license": {
+      "type": "string"
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "created_with": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "generator": {
+          "type": "object"
+        },
+        "hash_sha256": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

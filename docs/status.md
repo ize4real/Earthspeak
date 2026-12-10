@@ -4,10 +4,10 @@
 
 | Area | Current evidence |
 | --- | --- |
-| Field app and API | Historical mobile and server prototypes and design notes are indexed in the [archive](../archive/README.md). End-to-end setup has not been retested. |
+| Field app and API | Historical mobile and server prototypes are indexed in the [archive](../archive/README.md). A later consolidated snapshot is identified in the [developer handoff](field-app-handoff.md). Neither has been retested. |
 | ML and segmentation | The pilot drop-in includes a segmentation script and export schemas; the older ML starter includes another segmentation implementation. Neither is established here as the canonical Segmentation Gate. |
 | Annotation and evaluation | Dashboard and annotation prototypes are archived. The [standalone evaluation helper](../tools/crowspeak_post_eval_helper.py) is tracked as code. No evaluation results are claimed here. |
-| EarthSpeak schema and gates | Versioned schema, validator, and gate discussions are separate from this repository inventory. Locate the source artifacts and reconcile versions before treating an older prototype schema as authoritative. |
+| EarthSpeak schema and gates | The [Ontology v1 design](ontology-v1.md) is mapped. The [originals import](originals-import.md#schema-and-validator) recovered two EBS ZIPs with distinct schema variants and the same validator, plus Universal Data Hub v0.1. Standalone gate specs and the authoritative EBS revision are still unverified. |
 | Research and data | The research registry and literature are kept with the ChatGPT Project. The checked-in [mock recording](../fixtures/mock_crow_01.wav) can be used as a smoke-test input, not evidence of field performance. |
 
 ## Next engineering step

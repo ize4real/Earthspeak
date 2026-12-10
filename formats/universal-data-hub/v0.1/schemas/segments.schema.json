@@ -1,0 +1,103 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://spec.earthspeak.org/schemas/segments.schema.json",
+  "title": "EarthSpeak Segments",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recording_id",
+    "sr_hz",
+    "windows_hz",
+    "boxes"
+  ],
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "pattern": "^0\\.1\\.\\d+$"
+    },
+    "recording_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sr_hz": {
+      "type": "integer",
+      "minimum": 8000,
+      "maximum": 384000
+    },
+    "windows_hz": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "boxes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start_s",
+          "end_s",
+          "onset_conf",
+          "offset_conf",
+          "duration_pred_s",
+          "direction",
+          "nms_score"
+        ],
+        "properties": {
+          "start_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "onset_conf": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "offset_conf": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "duration_pred_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "class_pred": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "class_conf": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "fwd",
+              "bwd",
+              "fused"
+            ]
+          },
+          "nms_score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://spec.earthspeak.org/schemas/dataset.schema.json",
+  "title": "EarthSpeak Dataset Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "dataset_id",
+    "spec_version",
+    "license",
+    "recordings"
+  ],
+  "properties": {
+    "dataset_id": {
+      "type": "string"
+    },
+    "spec_version": {
+      "type": "string",
+      "pattern": "^0\\.1\\.\\d+$"
+    },
+    "maintainer": {
+      "type": "string"
+    },
+    "organization": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "license": {
+      "type": "string"
+    },
+    "homepage": {
+      "type": "string"
+    },
+    "recordings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "recording_id",
+          "paths"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "wav": {
+                "type": "string"
+              },
+              "recording_json": {
+                "type": "string"
+              },
+              "segments_json": {
+                "type": "string"
+              },
+              "prompts_jsonl": {
+                "type": "string"
+              },
+              "labels_jsonl": {
+                "type": "string"
+              },
+              "embeddings": {
+                "type": "string"
+              }
+            }
+          },
+          "checksums": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  }
+}

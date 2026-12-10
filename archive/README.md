@@ -14,6 +14,10 @@ These are historical snapshots. Bundle descriptions below are based on file list
 | Pilot | [Pilot update v1](prototypes/ml/crowspeak-pilot-update-v1.zip) | Segment and prompt exporters, JSON schemas, and export validation. |
 | Dashboard | [Dashboard extensions](prototypes/dashboard/CrowSpeak_Dashboard_Extensions.zip) | Ingest route, metrics page, schema, and label normalization. Also has a repeated member path. |
 
+## Additional original versions
+
+See the [originals import index](../docs/originals-import.md#files-added) for the EBS packages and the additional field app, dashboard, and legacy ML snapshots. It distinguishes standalone work from repackaged duplicates.
+
 ## Historical documents
 
 [Scope map](project-docs/crowspeak-mvp-v1-scope-map.pdf) · [Bug notes](project-docs/bugs-and-issues.docx) · [Datasets and pretrained models](project-docs/datasets-and-pretrained-models.docx) · [IKONIC notes](project-docs/ikonic-must-haves.docx) · [Original image](project-docs/image-3.png) · [Previous repository README](original-readme.md)
