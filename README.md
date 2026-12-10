@@ -6,6 +6,7 @@ EarthSpeak is a supporting infrastructure layer for collecting, segmenting, anno
 
 - [Project status and next step](docs/status.md): what is present in this checkout, what remains unverified, and where to pick up.
 - [Prototype and archive index](archive/README.md): which bundles contain mobile, API, ML, or dashboard code and which are only design or validation artifacts.
+- [Drive source map](docs/drive-sources.md): ontology, standards notes, developer handoff, and the later prototype.
 - [Research sources and data checklist](docs/research.md): where the Project's research materials live and what to record before adding data.
 - [Evaluation helper](tools/crowspeak_post_eval_helper.py) and [mock audio fixture](fixtures/mock_crow_01.wav): existing artifacts, not a validated end-to-end pipeline.
 
