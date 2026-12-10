@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://spec.earthspeak.org/schemas/labels_line.schema.json",
+  "title": "EarthSpeak Labels (JSONL line)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "segment_id",
+    "task",
+    "label",
+    "method",
+    "created_at"
+  ],
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "pattern": "^0\\.1\\.\\d+$"
+    },
+    "segment_id": {
+      "type": "string",
+      "pattern": "^seg\\d{3,}$"
+    },
+    "task": {
+      "type": "string"
+    },
+    "label": {
+      "type": "string"
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "method": {
+      "type": "string"
+    },
+    "annotator_id": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    }
+  }
+}
