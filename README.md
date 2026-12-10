@@ -1,16 +1,16 @@
-# Earthspeak
-Earthspeak and Crowspeak for Devs
-[earthspeak_full_mvp_WITH_VALIDATION (2).zip](https://github.com/user-attachments/files/23268505/earthspeak_full_mvp_WITH_VALIDATION.2.zip)
-How to run the Mobile (Expo): 
-cd app-skeleton
-npm install
-npx expo install expo-av expo-file-system @react-navigation/native react-native-screens react-native-safe-area-context
-npm i @react-navigation/native-stack
-npx expo start --tunnel
-# press i for iOS Simulator
+# EarthSpeak · Crowspeak
 
-Server
-cd server-fastapi
-python3 -m venv .venv && source .venv/bin/activate
-pip install fastapi uvicorn
-uvicorn main:app --reload --port 8080
+EarthSpeak is a supporting infrastructure layer for collecting, segmenting, annotating, and exchanging bioacoustic recordings with traceable provenance. Crowspeak is its corvid-first research pilot. The immediate goal is repeatable, reviewable analysis of calls. This repository does not demonstrate crow-language translation.
+
+## Start here
+
+- [Project status and next step](docs/status.md): what is present in this checkout, what remains unverified, and where to pick up.
+- [Prototype and archive index](archive/README.md): which bundles contain mobile, API, ML, or dashboard code and which are only design or validation artifacts.
+- [Research sources and data checklist](docs/research.md): where the Project's research materials live and what to record before adding data.
+- [Evaluation helper](tools/crowspeak_post_eval_helper.py) and [mock audio fixture](fixtures/mock_crow_01.wav): existing artifacts, not a validated end-to-end pipeline.
+
+## Returning to the code
+
+For the old mobile demo, start with the [mobile app archive](archive/prototypes/field-app/earthspeak_mobile_app_FIXED.zip). It contains both `app-skeleton/` and `server-fastapi/`, plus its own `README_QUICKSTART.md`. The similarly named [validation archive](archive/prototypes/field-app/earthspeak_full_mvp_WITH_VALIDATION.zip) does not contain either app directory. None of the archives is treated as a currently verified release.
+
+The existing [repository license](LICENSE) is unchanged. Check the terms for each external recording, dataset, paper, or model before copying or distributing it.
