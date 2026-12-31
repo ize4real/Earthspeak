@@ -9,12 +9,13 @@ import hashlib
 import json
 import math
 import re
+import struct
 import sys
 import wave
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 FORMATS = {
     "rookid": ("Start", "End", ("Source", "Event", "Comment")),
@@ -90,42 +91,89 @@ def validate_manifest(m):
         sessions[session] = r["split"]
 
 
+def pcm_data_size(stream):
+    """Validate RIFF chunk bounds and return the *declared* PCM data byte count.
+
+    The public wave.getnframes() API rounds down incomplete sample frames.
+    Read RIFF chunk headers independently, respecting padding and metadata,
+    without loading audio into memory or relying on wave's private attributes.
+    Only the single-data-chunk RIFF/WAVE layout supported by this pilot is accepted.
+    """
+    header = stream.read(12)
+    if len(header) != 12 or header[:4] != b"RIFF" or header[8:] != b"WAVE":
+        raise ValueError("expected RIFF/WAVE header")
+    riff_end = 8 + struct.unpack_from("<I", header, 4)[0]
+    stream.seek(0, 2)
+    if riff_end < 12 or riff_end > stream.tell():
+        raise ValueError("truncated RIFF container")
+    pos, data_bytes = 12, None
+    while pos < riff_end:
+        if riff_end - pos < 8:
+            raise ValueError("incomplete RIFF chunk header")
+        stream.seek(pos)
+        raw = stream.read(8)
+        if len(raw) != 8:
+            raise ValueError("incomplete RIFF chunk header")
+        chunk_id, size = struct.unpack("<4sI", raw)
+        payload_end = pos + 8 + size
+        next_pos = payload_end + (size & 1)
+        if payload_end > riff_end or next_pos > riff_end:
+            raise ValueError("truncated RIFF chunk or missing padding")
+        if chunk_id == b"data":
+            if data_bytes is not None:
+                raise ValueError("multiple WAV data chunks are unsupported")
+            data_bytes = size
+        pos = next_pos
+    if data_bytes is None:
+        raise ValueError("WAV data chunk missing")
+    return data_bytes
+
+
 def audio_scan(path, threshold):
-    """Scan 20 ms PCM blocks; max channel RMS prevents stereo cancellation.
+    """Scan complete 20 ms PCM blocks; max channel RMS prevents stereo cancellation.
     This is an energy proposal baseline, not a crow detector.
     """
     events, total, clipped, zero, start = [], 0, 0, 0, None
-    with wave.open(str(path), "rb") as w:
-        sr, channels, width, frames = w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()
-        if width != 2 or w.getcomptype() != "NONE":
-            raise ValueError("pilot accepts uncompressed 16-bit PCM WAV only")
-        if not 8000 <= sr <= 384000 or not 1 <= channels <= 32 or frames <= 0:
-            raise ValueError("invalid sample rate, channel count or empty recording")
-        block = max(1, round(sr * .02))
-        while total < frames:
-            raw = w.readframes(min(block, frames-total))
-            if len(raw) % (2*channels) or not raw:
-                raise ValueError("truncated PCM payload")
-            samples = array.array("h", raw)
-            if sys.byteorder != "little":
-                samples.byteswap()
-            n = len(samples)//channels
-            sums = [0]*channels
-            for i, x in enumerate(samples):
-                sums[i % channels] += x*x
-                clipped += x in (-32768, 32767)
-                zero += x == 0
-            rms = max(math.sqrt(s/n)/32768 for s in sums)
-            if rms >= threshold:
-                if start is None:
-                    start = total
-            elif start is not None:
+    with path.open("rb") as stream:
+        data_bytes = pcm_data_size(stream)
+        stream.seek(0)
+        with wave.open(stream, "rb") as w:
+            sr, channels, width, frames = w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()
+            if width != 2 or w.getcomptype() != "NONE":
+                raise ValueError("pilot accepts uncompressed 16-bit PCM WAV only")
+            if not 8000 <= sr <= 384000 or not 1 <= channels <= 32 or frames <= 0:
+                raise ValueError("invalid sample rate, channel count or empty recording")
+            frame_bytes = width * channels
+            if data_bytes % frame_bytes or data_bytes != frames * frame_bytes:
+                raise ValueError(f"incomplete PCM sample frame: {data_bytes} data bytes, {frame_bytes} bytes per frame")
+            block = max(1, round(sr * .02))
+            while total < frames:
+                expected = min(block, frames-total)
+                raw = w.readframes(expected)
+                if len(raw) != expected * frame_bytes:
+                    raise ValueError("truncated PCM payload")
+                samples = array.array("h", raw)
+                # wave returns native-endian samples, as required by array('h').
+                n = len(samples)//channels
+                sums = [0]*channels
+                for i, x in enumerate(samples):
+                    sums[i % channels] += x*x
+                    clipped += x in (-32768, 32767)
+                    zero += x == 0
+                rms = max(math.sqrt(s/n)/32768 for s in sums)
+                if rms >= threshold:
+                    if start is None:
+                        start = total
+                elif start is not None:
+                    events.append((start/sr, total/sr))
+                    start = None
+                total += n
+            if w.readframes(1):
+                raise ValueError("unexpected bytes after declared complete PCM frames")
+            if start is not None:
                 events.append((start/sr, total/sr))
-                start = None
-            total += n
-        if start is not None:
-            events.append((start/sr, total/sr))
     return {"sr_hz": sr, "channels": channels, "frames": total, "duration_s": total/sr,
+            "pcm_data_bytes": data_bytes, "pcm_frame_bytes": frame_bytes,
             "zero_sample_fraction": zero/(total*channels), "clipped_sample_fraction": clipped/(total*channels)}, events
 
 
@@ -274,7 +322,11 @@ def run(manifest_path, out, run_id, energy_threshold=.02, iou_threshold=.5, retr
                 ap, lp = (manifest_path.parent / r[k] for k in ("audio", "annotations"))
                 rec["source_audio_sha256"] = hashes[rid] if rid in hashes else digest(ap)
                 rec["source_annotations_sha256"] = digest(lp)
-                quality, proposals = audio_scan(ap, energy_threshold)
+                try:
+                    quality, proposals = audio_scan(ap, energy_threshold)
+                except (OSError, ValueError, wave.Error, EOFError) as ex:
+                    rec["checks"].append(check("AUDIO_INTEGRITY", False, {"reason": str(ex)}))
+                    continue
                 rec["audio_metadata"] = quality
                 if digest(ap) != rec["source_audio_sha256"]:
                     raise ValueError("audio changed during run")

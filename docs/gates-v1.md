@@ -1,4 +1,4 @@
-# EarthSpeak Gates v0.1 — adopt, validate, refine
+# EarthSpeak Gates v0.1.1 — adopt, validate, refine
 
 Status: engineering pilot, not a biological standard or a validated corvid detector.
 This implements a reference-import gate for existing scientific annotations rather than
@@ -65,7 +65,12 @@ No automatic deletion, label replacement or assumption of meaning.
 
 - Manifest: explicit use permission, recording identity, source origin and scope;
   no session or identical audio hashes across splits.
-- Audio: decodable PCM, nonempty, rate bounds, complete frames. Clipped samples
+- Audio: decodable PCM, nonempty, rate bounds, valid RIFF chunk extents and
+  padding, one data chunk whose declared byte count is divisible by channel
+  count times sample width, and exact reads of every frame. Incomplete or
+  truncated PCM is quarantined with an explicit AUDIO_INTEGRITY failure; no
+  metrics are issued. The rule supports RIFF/WAVE, not RF64 or multiple data
+  chunks. Clipped samples
   and silence are flags rather than blanket rejection. A fully silent file with
   a reported vocal event is quarantined for review.
 - Segmentation: finite boundaries within actual recording duration, positive

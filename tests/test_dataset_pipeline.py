@@ -95,6 +95,26 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result["gate_runs"]["references"]["quarantined_recordings"], ["r1"])
         self.assertEqual(result["gate_runs"]["references"]["result_status"], "invalid")
 
+    def test_pinned_incomplete_pcm_quarantines_pipeline(self):
+        # Matching checksums prove identity, not audio validity.
+        audio = self.source / "test.wav"
+        with wave.open(str(audio), "wb") as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(8000)
+            w.writeframes(array.array("h", [1000, 1000, 1000]).tobytes())
+        self.item["source"]["files"][0] = self.file("test.wav")
+        self.save()
+        result = self.run_it()
+        self.assertEqual(result["status"], "quarantine")
+        self.assertEqual(result["acquisition"][0]["status"], "verified")
+        view = result["gate_runs"]["references"]
+        self.assertEqual(view["quarantined_recordings"], ["r1"])
+        self.assertEqual(view["matched_count"], 0)
+        report = json.loads((self.out / "run" / view["report"]).read_text())
+        self.assertNotIn("evaluation", report["recordings"][0])
+        self.assertEqual(report["recordings"][0]["checks"][-1]["rule_id"], "AUDIO_INTEGRITY")
+        self.assertEqual(report["recordings"][0]["checks"][-1]["status"], "fail")
+        self.assertEqual((self.out / "run/source/test.wav").read_bytes(), audio.read_bytes())
+
     def test_retry_is_append_only(self):
         first = self.run_it()
         old = (self.out / "run/pipeline_report.json").read_bytes()
