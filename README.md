@@ -4,6 +4,8 @@ EarthSpeak is a supporting infrastructure layer for collecting, segmenting, anno
 
 ## Start here
 
+- [Dataset pipeline v0.1](docs/dataset-pipeline-v1.md): candidate discovery, permission-scoped acquisition, source normalization, deterministic gates and immutable evidence.
+
 - [Gates v0.1 pilot](docs/gates-v1.md): reference import, deterministic QA and exploratory evaluation; [local evidence](docs/gates-v1-local-evidence.md) and [R&D agent runbook](docs/rd-agent-runbook.md).
 
 - [Project status and next step](docs/status.md): what is present in this checkout, what remains unverified, and where to pick up.
