@@ -1,0 +1,26 @@
+{
+  "dataset_id": "earthspeak-mock",
+  "dataset_version": "0.1.0",
+  "kind": "mock",
+  "source_url": "https://github.com/ize4real/Earthspeak/blob/main/fixtures/mock_crow_01.wav",
+  "citation": "EarthSpeak checked-in mock fixture; reference intervals derived from historical energy-segmenter output, not expert annotations",
+  "license": "repository fixture; internal engineering test",
+  "license_url": "https://github.com/ize4real/Earthspeak/blob/main/LICENSE",
+  "permission_basis": "repository owner authorized local engineering tests of existing fixture",
+  "intended_use": "engineering smoke test only",
+  "use_approved": true,
+  "annotation_scope": "unknown",
+  "reference_origin": "mock",
+  "target_scope": "mock acoustic events",
+  "recordings": [
+    {
+      "recording_id": "mock_crow_01",
+      "session_id": "mock_session",
+      "species_taxon": "unknown (mock)",
+      "audio": "../mock_crow_01.wav",
+      "annotations": "mock_reference.tsv",
+      "format": "raven",
+      "split": "exploratory"
+    }
+  ]
+}

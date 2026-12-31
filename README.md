@@ -4,6 +4,8 @@ EarthSpeak is a supporting infrastructure layer for collecting, segmenting, anno
 
 ## Start here
 
+- [Gates v0.1 pilot](docs/gates-v1.md): reference import, deterministic QA and exploratory evaluation; [local evidence](docs/gates-v1-local-evidence.md) and [R&D agent runbook](docs/rd-agent-runbook.md).
+
 - [Project status and next step](docs/status.md): what is present in this checkout, what remains unverified, and where to pick up.
 - [Prototype and archive index](archive/README.md): which bundles contain mobile, API, ML, or dashboard code and which are only design or validation artifacts.
 - [Originals recovered from Drive](docs/originals-import.md): EBS schema packages, Data Hub v0.1, and additional prototype versions.
