@@ -73,6 +73,67 @@ class GateTests(unittest.TestCase):
         _, proposals = audio_scan(self.wav("stereo.wav", [9000,-9000]*320, 2), .02)
         self.assertEqual(proposals, [(0,.02)])
 
+    def riff(self, name, chunks):
+        # RIFF chunks can carry odd-sized metadata followed by one pad byte.
+        body = b"WAVE"
+        for tag, payload in chunks:
+            body += tag + struct.pack("<I", len(payload)) + payload + (b"\x00" if len(payload) & 1 else b"")
+        p = self.dir / name
+        p.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+        return p
+
+    def fmt(self, channels=1):
+        return struct.pack("<HHIIHH", 1, channels, 16000, 16000 * channels * 2, channels * 2, 16)
+
+    def test_stereo_incomplete_frame_quarantines(self):
+        # Reproduce Codex P2: 6 data bytes is not divisible by 4 bytes/frame.
+        audio = self.wav("incomplete-stereo.wav", [1000, 1000, 1000], 2)
+        self.assertEqual(struct.unpack_from("<I", audio.read_bytes(), 40)[0], 6)
+        with self.assertRaisesRegex(ValueError, "incomplete PCM sample frame"):
+            audio_scan(audio, .02)
+        t = self.table("Begin Time (s)\tEnd Time (s)\tAnnotation\n")
+        original = audio.read_bytes()
+        report = run(self.manifest(audio, t), self.dir, "bad-audio")
+        rec = report["recordings"][0]
+        self.assertEqual(report["status"], "quarantine")
+        self.assertEqual(report["result_status"], "invalid")
+        self.assertNotIn("evaluation", rec)
+        self.assertEqual(rec["checks"][-1]["rule_id"], "AUDIO_INTEGRITY")
+        self.assertEqual(rec["checks"][-1]["status"], "fail")
+        self.assertEqual(original, audio.read_bytes())
+
+    def test_odd_mono_pcm_payload_refused_even_with_padding(self):
+        audio = self.riff("odd.wav", [(b"fmt ", self.fmt()), (b"data", b"\x01\x00\x02")])
+        with self.assertRaisesRegex(ValueError, "incomplete PCM sample frame"):
+            audio_scan(audio, .02)
+
+    def test_declared_payload_truncated_on_disk(self):
+        p = self.wav("truncated.wav", [1000] * 8, 2)
+        p.write_bytes(p.read_bytes()[:-2])
+        with self.assertRaisesRegex(ValueError, "truncated RIFF"):
+            audio_scan(p, .02)
+
+    def test_data_chunk_outside_declared_riff(self):
+        p = self.wav("overdeclared.wav", [1000] * 8, 2)
+        data = bytearray(p.read_bytes())
+        struct.pack_into("<I", data, 40, 1000)
+        p.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "truncated RIFF chunk"):
+            audio_scan(p, .02)
+
+    def test_valid_pcm_with_padded_metadata_before_and_after(self):
+        p = self.riff("metadata.wav", [(b"JUNK", b"abc"), (b"fmt ", self.fmt(2)),
+            (b"data", struct.pack("<hhhh", 1000, -1000, 2000, -2000)), (b"JUNK", b"abcde")])
+        q, _ = audio_scan(p, .02)
+        self.assertEqual(q["frames"], 2)
+        self.assertEqual(q["pcm_data_bytes"], 8)
+        self.assertEqual(q["pcm_frame_bytes"], 4)
+
+    def test_multiple_data_chunks_refused(self):
+        p = self.riff("multiple.wav", [(b"fmt ",self.fmt()),(b"data", b"\x01\x00"),(b"data", b"\x01\x00")])
+        with self.assertRaisesRegex(ValueError,"multiple WAV data chunks"):
+            audio_scan(p,.02)
+
     def test_rook_overlap_and_unknown(self):
         p = self.table("Source\tStart\tEnd\tEvent\tComment\nInc\t0.1\t0.4\t\tuncertain\nPls\t0.2\t0.5\tsing\tgroup\n")
         refs, rejects, checks = import_rows(p, "rookid", 1, "r", "published_human")

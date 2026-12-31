@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "datasets": [
+    {
+      "id": "powdermill-potato-v1",
+      "version": "84984ff64036",
+      "title": "Powdermill bird soundscape excerpts \u2014 Potato annotation showcase",
+      "keywords": [
+        "corvid",
+        "crow",
+        "American crow",
+        "bird",
+        "bioacoustics",
+        "Raven",
+        "soundscape"
+      ],
+      "status": "approved",
+      "approval": {
+        "scope": "private_exploratory_gate_qa",
+        "basis": "Founder requested acquisition and testing of appropriately licensed annotated corvid audio in Sprint 01; source-use reviewed against the CC0 evidence listed here. Limited to pinned subset and private exploratory gate QA.",
+        "evidence": [
+          "https://www.potatoannotator.com/showcase/powdermill-bird-soundscape-boxes",
+          "https://datasetcatalog.nlm.nih.gov/dataset?q=0000000906",
+          "https://doi.org/10.5061/dryad.d2547d81z"
+        ],
+        "review_record": "Sprint 01, 2026-12-31; user-authorized purpose, license evidence checked; not expert biological validation."
+      },
+      "source_url": "https://doi.org/10.5061/dryad.d2547d81z",
+      "citation": "Chronister, L. M., Rhinehart, T. A., Place, A., & Kitzes, J. (2021). An annotated set of audio recordings of Eastern North American birds containing frequency, time, and species information. Dryad. doi:10.5061/dryad.d2547d81z; Ecology doi:10.1002/ecy.3329. Excerpts: Potato annotation showcase.",
+      "license": "CC0-1.0 (underlying data, documented by showcase and NLM dataset catalog)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "kind": "real",
+      "reference_origin": "published_human",
+      "annotation_scope": "partial",
+      "adapter": "potato_raven_v1",
+      "source": {
+        "repository": "davidjurgens/potato-showcase",
+        "commit": "84984ff6403609c3dcfb9deb359fa81cc4b1c637",
+        "files": [
+          {
+            "file": "sample-data.json",
+            "git_blob": "ad5edb550465085e77689afffcdfc5ba1adb739f",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/sample-data.json",
+            "sha256": "3f0ac0487b6ca65ccc3e1076640cd9bcf8170f5514646ed690a8db946e6c0741",
+            "bytes": 21582
+          },
+          {
+            "file": "Recording_1_Segment_06_000s.mp3",
+            "git_blob": "bfe749ef96725d886c2087fee94d81b45e3996c6",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_1_Segment_06_000s.mp3",
+            "sha256": "4af08a65e218838ca2fd90b9822c205d0623e5dcbd5fb447d6703ecd62b662eb",
+            "bytes": 80500
+          },
+          {
+            "file": "Recording_1_Segment_23_280s.mp3",
+            "git_blob": "574664f0df85a13544ff6f2a848ba208c0c3b2ca",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_1_Segment_23_280s.mp3",
+            "sha256": "15da6d61d24d225ccdc05214d3925d62ea8196c4a26f023653c74ee2688cc7e0",
+            "bytes": 80500
+          },
+          {
+            "file": "Recording_1_Segment_25_000s.mp3",
+            "git_blob": "81ebd0f6265424bd91aaf39bf2f4861c96ec0aa3",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_1_Segment_25_000s.mp3",
+            "sha256": "fdea3477a48f0d232777ea3cec863fec4ccccab8922fb0d67c5d577f12f68a17",
+            "bytes": 80500
+          },
+          {
+            "file": "Recording_1_Segment_11_040s.mp3",
+            "git_blob": "671b3bba460a0ac758c0dbc527d3effa8f48b027",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_1_Segment_11_040s.mp3",
+            "sha256": "ae01d45b085051b5566c08ced5221e39889f2a2e2300e4b014612f63ea40b3ad",
+            "bytes": 80500
+          },
+          {
+            "file": "Recording_2_Segment_14_270s.mp3",
+            "git_blob": "2d424a2cfae94f5f1b00009e4f2c23a6d4150da0",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_2_Segment_14_270s.mp3",
+            "sha256": "b3c59d8bc09b96bbb8af605a2fb05c97174aff428b4b3968fff12023efa0f492",
+            "bytes": 80500
+          },
+          {
+            "file": "Recording_2_Segment_10_070s.mp3",
+            "git_blob": "ffde8efc58abd62e62bc3051ad6f7ac861b39059",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_2_Segment_10_070s.mp3",
+            "sha256": "997fd2dc9b53b2aa70bbf03206f1d39620fd3f81eaf42d9746c2051a8e862cb8",
+            "bytes": 80500
+          },
+          {
+            "file": "Recording_4_Segment_22_130s.mp3",
+            "git_blob": "56809e5e5e1e22849ca9675b9366f605f688a005",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_4_Segment_22_130s.mp3",
+            "sha256": "78cd7e786e30b45c649b8dabff8f41fb5287f2e93acec5109296d7e51cc5a258",
+            "bytes": 80500
+          },
+          {
+            "file": "Recording_4_Segment_12_040s.mp3",
+            "git_blob": "ccf926e338d59a507b0efbc5a7cf70e83e4682d6",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_4_Segment_12_040s.mp3",
+            "sha256": "950cdd99445484063800d107b4d662ae2a6e89e51dfff468ca06a2e5d90b13b0",
+            "bytes": 80500
+          },
+          {
+            "file": "Recording_4_Segment_16_020s.mp3",
+            "git_blob": "449bf95553a515bfc148976a8521ea0462f50395",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_4_Segment_16_020s.mp3",
+            "sha256": "a2c94d9986bab5d2a6022fbe44ecbd8ad66bf0685f96ac921409f0d7f6824fed",
+            "bytes": 80500
+          },
+          {
+            "file": "Recording_4_Segment_18_160s.mp3",
+            "git_blob": "b6f0718c5e9be77438323b7f00832182b771fd81",
+            "remote_path": "audio/bioacoustics/powdermill-bird-soundscape-boxes/media/Recording_4_Segment_18_160s.mp3",
+            "sha256": "efb15bb649fc18788fc582e89d4cb77209180fe6685f0edb56f7ed25788313ff",
+            "bytes": 80500
+          }
+        ]
+      },
+      "views": [
+        {
+          "id": "all",
+          "label_filter": null,
+          "target_scope": "Eight retained bird species in mixed soundscapes, incomplete coverage"
+        },
+        {
+          "id": "crow",
+          "label_filter": "AMCR",
+          "target_scope": "American crow (Corvus brachyrhynchos); unlabeled intervals unknown"
+        }
+      ],
+      "note": "10-second re-encoded MP3 excerpts, source times shifted by showcase, edge-crossing boxes and 40 other species omitted. Not independent field validation."
+    },
+    {
+      "id": "rookid-candidate",
+      "title": "RookID annotated rook vocalizations",
+      "keywords": [
+        "corvid",
+        "rook",
+        "crow",
+        "bioacoustics",
+        "caller"
+      ],
+      "status": "pending",
+      "source_url": "https://doi.org/10.5281/zenodo.6091940",
+      "note": "Candidate only. Verify current source terms, per-file constraints, small subset and paired original WAV/TSV hashes. No approval or automatic acquisition."
+    },
+    {
+      "id": "voxaboxen-candidate",
+      "title": "Voxaboxen annotated bioacoustic detection benchmark",
+      "keywords": [
+        "corvid",
+        "bioacoustics",
+        "segmentation",
+        "bird"
+      ],
+      "status": "pending",
+      "source_url": "https://zenodo.org/records/15507508",
+      "note": "Candidate only. Verify component licenses, corvid membership and reference scope; not all components necessarily available."
+    }
+  ]
+}
