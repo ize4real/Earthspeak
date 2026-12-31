@@ -23,7 +23,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: ffmpeg -version
+      - name: Install FFmpeg for audio adapter tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
       - run: python -m unittest discover -s tests -v
       - run: python -m modules.gates_v1.run --manifest fixtures/gates_v1/mock_manifest.json --out "${RUNNER_TEMP}/earthspeak-gates" --run-id ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}
       - uses: actions/upload-artifact@v4
