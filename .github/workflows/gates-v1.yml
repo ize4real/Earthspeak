@@ -4,9 +4,11 @@ on:
     paths:
       - 'modules/gates_v1/**'
       - 'modules/dataset_pipeline/**'
+      - 'modules/voxaboxen_bridge/**'
       - 'config/dataset_catalog_v1.json'
       - 'tests/test_dataset_pipeline.py'
       - 'tests/test_gates_v1.py'
+      - 'tests/test_voxaboxen_bridge.py'
       - 'fixtures/**'
       - '.github/workflows/gates-v1.yml'
   workflow_dispatch:
