@@ -15,7 +15,7 @@ import wave
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 FORMATS = {
     "rookid": ("Start", "End", ("Source", "Event", "Comment")),
@@ -86,9 +86,14 @@ def validate_manifest(m):
         paths.add(r["audio"])
         if r.get("format") not in FORMATS or r.get("split") not in SPLITS:
             raise ValueError("unknown annotation format or split")
-        if session in sessions and sessions[session] != r["split"]:
-            raise ValueError("session crosses data splits")
-        sessions[session] = r["split"]
+        # Preserve source spelling in reports but conservatively group case variants.
+        session_key = session.casefold()
+        if session_key in sessions and sessions[session_key] != r["split"]:
+            raise ValueError("session crosses data splits (case-insensitive ID)")
+        sessions[session_key] = r["split"]
+        for field in ("expected_sample_rate_hz", "expected_channels", "expected_frames"):
+            if field in r and (type(r[field]) is not int or r[field] <= 0):
+                raise ValueError(f"{field} must be a positive integer when supplied")
 
 
 def pcm_data_size(stream):
@@ -106,7 +111,9 @@ def pcm_data_size(stream):
     stream.seek(0, 2)
     if riff_end < 12 or riff_end > stream.tell():
         raise ValueError("truncated RIFF container")
-    pos, data_bytes = 12, None
+    if riff_end != stream.tell():
+        raise ValueError("unexpected bytes outside declared RIFF container")
+    pos, data_bytes, fmt_seen = 12, None, False
     while pos < riff_end:
         if riff_end - pos < 8:
             raise ValueError("incomplete RIFF chunk header")
@@ -119,7 +126,25 @@ def pcm_data_size(stream):
         next_pos = payload_end + (size & 1)
         if payload_end > riff_end or next_pos > riff_end:
             raise ValueError("truncated RIFF chunk or missing padding")
+        if chunk_id == b"fmt ":
+            if fmt_seen:
+                raise ValueError("multiple WAV format chunks are unsupported")
+            if data_bytes is not None or size < 16:
+                raise ValueError("invalid WAV format chunk placement or size")
+            # Verify redundant format fields; a consistently wrong rate cannot be
+            # detected without independent source metadata.
+            fmt = stream.read(16)
+            if len(fmt) != 16:
+                raise ValueError("truncated WAV format header")
+            _, channels, rate, byte_rate, alignment, bits = struct.unpack("<HHIIHH", fmt)
+            if not 1 <= channels <= 32 or not 8000 <= rate <= 384000 or bits != 16:
+                raise ValueError("unsupported PCM format fields")
+            if alignment != channels * 2 or byte_rate != rate * alignment:
+                raise ValueError("inconsistent WAV sample rate, byte rate, or block alignment")
+            fmt_seen = True
         if chunk_id == b"data":
+            if not fmt_seen:
+                raise ValueError("WAV data chunk before format chunk")
             if data_bytes is not None:
                 raise ValueError("multiple WAV data chunks are unsupported")
             data_bytes = size
@@ -134,6 +159,7 @@ def audio_scan(path, threshold):
     This is an energy proposal baseline, not a crow detector.
     """
     events, total, clipped, zero, start = [], 0, 0, 0, None
+    pcm_hash = hashlib.sha256()
     with path.open("rb") as stream:
         data_bytes = pcm_data_size(stream)
         stream.seek(0)
@@ -153,7 +179,13 @@ def audio_scan(path, threshold):
                 if len(raw) != expected * frame_bytes:
                     raise ValueError("truncated PCM payload")
                 samples = array.array("h", raw)
-                # wave returns native-endian samples, as required by array('h').
+                # Hash canonical little-endian PCM samples, independent of RIFF metadata.
+                if sys.byteorder == "little":
+                    pcm_hash.update(raw)
+                else:
+                    le = array.array("h", samples)
+                    le.byteswap()
+                    pcm_hash.update(le.tobytes())
                 n = len(samples)//channels
                 sums = [0]*channels
                 for i, x in enumerate(samples):
@@ -173,7 +205,7 @@ def audio_scan(path, threshold):
             if start is not None:
                 events.append((start/sr, total/sr))
     return {"sr_hz": sr, "channels": channels, "frames": total, "duration_s": total/sr,
-            "pcm_data_bytes": data_bytes, "pcm_frame_bytes": frame_bytes,
+            "pcm_data_bytes": data_bytes, "pcm_frame_bytes": frame_bytes, "pcm_sha256": pcm_hash.hexdigest(),
             "zero_sample_fraction": zero/(total*channels), "clipped_sample_fraction": clipped/(total*channels)}, events
 
 
@@ -279,33 +311,67 @@ def evaluate(refs, proposals, scope, threshold):
             "limitations": "Energy proposals are not target-specific; unmatched proposals are not classified as false positives. Reference completeness and caller scope are not assumed."}
 
 
-def run(manifest_path, out, run_id, energy_threshold=.02, iou_threshold=.5, retry_of=None):
-    if not ID_RE.fullmatch(run_id) or (retry_of and not ID_RE.fullmatch(retry_of)):
+def input_path(manifest_path, value, root):
+    """Resolve inputs before reading; a manifest cannot grant access outside root."""
+    try:
+        p = (manifest_path.parent / value).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("cannot resolve manifest input path") from exc
+    if not p.is_relative_to(root):
+        raise ValueError("manifest input path escapes authorized input root")
+    return p
+
+
+def valid_threshold(value):
+    return type(value) in (int, float) and 0 < value <= 1 and math.isfinite(value)
+
+
+def config_value(value):
+    # JSON cannot encode NaN/Inf; preserve an invalid attempted value as text.
+    return value if type(value) is int or (type(value) is float and math.isfinite(value)) else repr(value)
+
+
+def run(manifest_path, out, run_id, energy_threshold=.02, iou_threshold=.5, retry_of=None, *, input_root=None):
+    if not isinstance(run_id, str) or not ID_RE.fullmatch(run_id) or (retry_of is not None and
+            (not isinstance(retry_of, str) or not ID_RE.fullmatch(retry_of))):
         raise ValueError("invalid run ID")
     if retry_of == run_id:
         raise ValueError("retry must be a new run")
-    if not (math.isfinite(energy_threshold) and 0 < energy_threshold <= 1 and
-            math.isfinite(iou_threshold) and 0 < iou_threshold <= 1):
-        raise ValueError("thresholds must be finite and in (0,1]")
     dest = out / run_id
     dest.mkdir(parents=True, exist_ok=False)
     report = {"run_id": run_id, "retry_of": retry_of, "protocol_version": VERSION,
               "created_at_utc": datetime.now(timezone.utc).isoformat(), "analysis_type": "exploratory",
               "primary_metric": "reference_match_fraction_at_iou", "result_status": "inconclusive",
-              "code_sha256": digest(Path(__file__)), "configuration": {"energy_threshold_rms": energy_threshold,
-              "frame_ms": 20, "iou_threshold": iou_threshold}, "recordings": [], "checks": [],
+              "code_sha256": digest(Path(__file__)), "configuration": {"energy_threshold_rms": config_value(energy_threshold),
+              "frame_ms": 20, "iou_threshold": config_value(iou_threshold)}, "recordings": [], "checks": [],
               "limitations": ["No species-specific detector or expert semantic validation.",
                               "Not a confirmatory experiment; no performance threshold registered."]}
     try:
+        if not (valid_threshold(energy_threshold) and valid_threshold(iou_threshold)):
+            report["checks"].append(check("CONFIGURATION", False, {"reason": "thresholds must be finite and in (0,1]"}))
+            report["status"] = "quarantine"
+            return report
+        manifest_path = manifest_path.resolve()
+        root = (input_root if input_root is not None else manifest_path.parent).resolve()
+        if not root.is_dir() or not manifest_path.is_relative_to(root):
+            raise ValueError("manifest must be inside authorized input root")
+        if not manifest_path.is_file():
+            raise ValueError("manifest must be a regular file")
+        report["input_root_policy"] = "explicit_operator_root" if input_root is not None else "manifest_directory"
         report["manifest_sha256"] = digest(manifest_path)
         m = json.loads(manifest_path.read_text(encoding="utf-8"))
         validate_manifest(m)
         report["dataset"] = {k: v for k, v in m.items() if k != "recordings"}
         report["checks"].append(check("MANIFEST", True, {"dataset_id": m["dataset_id"]}))
         # Preflight actual file hashes across splits to prevent aliases/copies leaking.
-        hashes, hash_splits = {}, {}
+        hashes, hash_splits, resolved = {}, {}, {}
+        pcm_splits, pcm_conflicts = {}, []
+        # Resolve all paths first, so no input is read if any path escapes the root.
         for r in m["recordings"]:
-            p = manifest_path.parent / r["audio"]
+            rid = r["recording_id"]
+            resolved[rid] = tuple(input_path(manifest_path, r[key], root) for key in ("audio", "annotations"))
+        for r in m["recordings"]:
+            p = resolved[r["recording_id"]][0]
             if p.is_file():
                 h = digest(p)
                 hashes[r["recording_id"]] = h
@@ -319,17 +385,30 @@ def run(manifest_path, out, run_id, energy_threshold=.02, iou_threshold=.5, retr
                    "quarantined_rows": [], "energy_proposals": [], "status": "quarantine"}
             report["recordings"].append(rec)
             try:
-                ap, lp = (manifest_path.parent / r[k] for k in ("audio", "annotations"))
+                ap, lp = resolved[rid]
+                if not ap.is_file() or not lp.is_file():
+                    raise ValueError("audio and annotations must be regular files")
                 rec["source_audio_sha256"] = hashes[rid] if rid in hashes else digest(ap)
                 rec["source_annotations_sha256"] = digest(lp)
                 try:
                     quality, proposals = audio_scan(ap, energy_threshold)
+                    for expected, actual in (("expected_sample_rate_hz", "sr_hz"),
+                                             ("expected_channels", "channels"), ("expected_frames", "frames")):
+                        if expected in r and r[expected] != quality[actual]:
+                            raise ValueError(f"{expected} does not match decoded WAV")
                 except (OSError, ValueError, wave.Error, EOFError) as ex:
                     rec["checks"].append(check("AUDIO_INTEGRITY", False, {"reason": str(ex)}))
                     continue
                 rec["audio_metadata"] = quality
                 if digest(ap) != rec["source_audio_sha256"]:
                     raise ValueError("audio changed during run")
+                pcm_digest = quality["pcm_sha256"]
+                previous = pcm_splits.get(pcm_digest)
+                if previous is not None and previous[0] != r["split"]:
+                    pcm_conflicts.append({"recording_id": rid, "other_recording_id": previous[1],
+                                          "pcm_sha256": pcm_digest, "reason": "identical PCM content crosses data splits"})
+                else:
+                    pcm_splits[pcm_digest] = (r["split"], rid)
                 rec["checks"].append(check("AUDIO_INTEGRITY", True, quality))
                 rec["checks"].append(check("AUDIO_ZERO_SAMPLES", quality["zero_sample_fraction"] < 1,
                                             {"fraction": quality["zero_sample_fraction"]}, "warning"))
@@ -349,9 +428,16 @@ def run(manifest_path, out, run_id, energy_threshold=.02, iou_threshold=.5, retr
                 rec["status"] = "accepted_reference"
             except (OSError, ValueError, KeyError, wave.Error, EOFError, csv.Error) as ex:
                 rec["checks"].append(check("RECORDING_PROCESSING", False, {"reason": str(ex)}))
+        if pcm_conflicts:
+            report["checks"].append(check("PCM_SPLIT_LEAKAGE", False, {"conflicts": pcm_conflicts}))
+            for rec in report["recordings"]:
+                rec.pop("evaluation", None)
+                if rec["status"] == "accepted_reference":
+                    rec["status"] = "quarantine"
+                    rec["checks"].append(check("PCM_SPLIT_LEAKAGE", False, {"reason": "run has cross-split PCM leakage"}))
         report["status"] = ("completed" if all(r["status"] == "accepted_reference" for r in report["recordings"])
                             else "quarantine")
-    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as ex:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, json.JSONDecodeError) as ex:
         report["checks"].append(check("MANIFEST_OR_SPLIT", False, {"reason": str(ex)}))
         report["status"] = "quarantine"
     finally:
@@ -366,12 +452,17 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--manifest", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--input-root", type=Path, help="explicit trusted root containing manifest and its inputs")
     p.add_argument("--run-id", required=True)
     p.add_argument("--retry-of")
     p.add_argument("--energy-threshold", type=float, default=.02)
     p.add_argument("--iou-threshold", type=float, default=.5)
     a = p.parse_args()
-    report = run(a.manifest, a.out, a.run_id, a.energy_threshold, a.iou_threshold, a.retry_of)
+    try:
+        report = run(a.manifest, a.out, a.run_id, a.energy_threshold, a.iou_threshold, a.retry_of, input_root=a.input_root)
+    except (OSError, ValueError, TypeError, RuntimeError) as exc:
+        print(json.dumps({"status": "rejected_invocation", "reason": str(exc)}), file=sys.stderr)
+        return 2
     print(json.dumps({"run_id": a.run_id, "status": report["status"], "recordings": len(report["recordings"]),
                       "report": str(a.out / a.run_id / "report.json")}))
     return 0 if report["status"] == "completed" else 2

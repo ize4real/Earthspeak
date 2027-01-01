@@ -1,4 +1,4 @@
-# EarthSpeak dataset pipeline v0.1 — Sprint 02
+# EarthSpeak dataset pipeline v0.1.1 — Sprint 02 hardening
 This is a working, bounded agent-tool workflow for private exploratory reference QA.
 It does not autonomously approve external dataset terms, interpret calls, confirm
 biological labels, train a model, or run as a persistent service.
@@ -14,7 +14,16 @@ source format -> run existing gates -> accepted-reference or quarantine -> evide
   is a lead for investigation, not permission. No discovered candidate auto-promotes.
 - Approval: an operator-reviewed record in config/dataset_catalog_v1.json pins
   the intended use, evidence URLs, file inventory and version. The catalog is a
-  trusted policy input reviewed in Git, not an AI-edited runtime queue. The
+  trusted policy input reviewed in Git, not an AI-edited runtime queue.
+  Runtime compares SHA-256 with the reviewed digest in code (or the explicit
+  --trusted-catalog-sha256 provided independently by an authorized operator).
+  Unreviewed or changed catalogs quarantine before acquisition. For a new
+  approved dataset, review the evidence and catalog changes in Git and update the
+  reviewed digest as part of the same review. Never take the override digest
+  from an untrusted discovery result or use an agent-computed digest as approval.
+  A matching digest confirms identity, not legal rights; a privileged operator
+  can still falsely assert permission. Deployment must restrict catalog/override
+  authority and independently check rights. The
   scope permits private exploratory gate QA only, not training or redistribution.
   A missing/pending/rejected record fails before any data acquisition. The
   Powdermill approval references the founder's prior acquisition instruction and
@@ -33,9 +42,12 @@ source format -> run existing gates -> accepted-reference or quarantine -> evide
   views of the same excerpts. Paired WAV/TSV adapter copies explicitly approved
   native Raven/RookID tables and audio byte-for-byte. New datasets require an
   appropriate adapter and separate approval, not invented labels or guessed offsets.
-- Gates: call the unchanged gates_v1 module; default RMS threshold 0.02, temporal
+- Gates: call the versioned gates_v1 module (currently v0.1.2); default RMS threshold 0.02, temporal
   IoU >= 0.5. Structural QA and detection outcomes stay separate. A quarantined
   view quarantines the aggregate run; per-view results still retained.
+  Overall counts are null for quarantined/incomplete views. Coverage explicitly
+  counts expected, processed, evaluated, quarantined and unprocessed recordings;
+  evaluated_subset_counts is diagnostic only, not an overall benchmark.
 - Evidence: unique run directory, catalog snapshot, acquired source, derived WAV
   and tables, manifests, gate reports, status and hashes in pipeline_report.json.
   Do not mix training/testing or duplicate views as independent data. New run ID
@@ -107,3 +119,13 @@ unapproved acquisition, hash mismatch, traversal/symlink checks, no overwrite,
 retry linkage, malformed boundaries, synthetic MP3 and native pair import,
 live metadata and direct fetch contracts with controlled mocks; legacy gate tests
 still run.
+
+## Review follow-up
+Gates v0.1.2 rejects duplicate WAV format headers, inconsistent header fields,
+unframed trailing bytes, and manifest path escapes; it detects exact PCM
+duplicates even when WAV metadata differs and case-insensitive session leakage.
+It cannot identify consistently false sample-rate metadata without independent
+source metadata, or near-duplicate audio. Intake remains exploratory only.
+Before confirmatory experiments, establish a cross-dataset split registry and
+near-duplicate/fingerprint review. Runtime source approval remains an operator
+responsibility, not a license-verification AI.

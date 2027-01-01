@@ -1,6 +1,8 @@
 import copy
 import json
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 import wave
@@ -39,7 +41,7 @@ class GateTests(unittest.TestCase):
         return p
 
     def test_smoke(self):
-        result = run(MANIFEST, self.dir, "smoke")
+        result = run(MANIFEST, self.dir, "smoke", input_root=ROOT / "fixtures")
         self.assertEqual(result["status"], "completed")
         rec = result["recordings"][0]
         self.assertEqual(len(rec["reference_events"]), 3)
@@ -49,12 +51,12 @@ class GateTests(unittest.TestCase):
         self.assertEqual(result["result_status"], "inconclusive")
 
     def test_repeat_and_no_overwrite(self):
-        a = run(MANIFEST, self.dir, "first")
-        b = run(MANIFEST, self.dir, "second", retry_of="first")
+        a = run(MANIFEST, self.dir, "first", input_root=ROOT / "fixtures")
+        b = run(MANIFEST, self.dir, "second", retry_of="first", input_root=ROOT / "fixtures")
         self.assertEqual(a["recordings"], b["recordings"])
         self.assertEqual(b["retry_of"], "first")
         with self.assertRaises(FileExistsError):
-            run(MANIFEST, self.dir, "first")
+            run(MANIFEST, self.dir, "first", input_root=ROOT / "fixtures")
 
     def test_silence_never_detected(self):
         p = self.wav("silent.wav", [0]*16000)
@@ -133,6 +135,146 @@ class GateTests(unittest.TestCase):
         p = self.riff("multiple.wav", [(b"fmt ",self.fmt()),(b"data", b"\x01\x00"),(b"data", b"\x01\x00")])
         with self.assertRaisesRegex(ValueError,"multiple WAV data chunks"):
             audio_scan(p,.02)
+
+    def test_conflicting_fmt_chunks_rejected_even_if_second_is_valid(self):
+        fmt_48k = struct.pack("<HHIIHH", 1, 1, 48000, 96000, 2, 16)
+        fmt_8k = struct.pack("<HHIIHH", 1, 1, 8000, 16000, 2, 16)
+        raw = struct.pack("<h", 1000) * 48000
+        for name, chunks in (
+            ("double-before", [(b"fmt ", fmt_48k), (b"fmt ", fmt_8k), (b"data", raw)]),
+            ("double-after", [(b"fmt ", fmt_48k), (b"data", raw), (b"fmt ", fmt_8k)]),
+            ("double-identical", [(b"fmt ", fmt_48k), (b"fmt ", fmt_48k), (b"data", raw)]),
+        ):
+            with self.subTest(name=name):
+                p = self.riff(name+".wav", chunks)
+                with self.assertRaisesRegex(ValueError, "multiple WAV format chunks"):
+                    audio_scan(p, .02)
+
+    def test_inconsistent_format_redundant_fields_rejected(self):
+        # Header changes to sample rate must also agree with byte rate and frame size.
+        data = struct.pack("<hhhh", 1000, 1000, 1000, 1000)
+        for fmt in (
+            struct.pack("<HHIIHH", 1, 2, 8000, 192000, 4, 16),
+            struct.pack("<HHIIHH", 1, 2, 48000, 96000, 2, 16),
+        ):
+            p = self.riff("wrong-format.wav", [(b"fmt ",fmt),(b"data",data)])
+            with self.assertRaisesRegex(ValueError, "inconsistent WAV"):
+                audio_scan(p, .02)
+
+    def test_valid_48khz_stereo_and_six_channels_timing(self):
+        for channels in (2, 6):
+            with self.subTest(channels=channels):
+                fmt = struct.pack("<HHIIHH", 1, channels, 48000, 48000*channels*2, channels*2, 16)
+                raw = struct.pack("<h", 1000) * (4800 * channels)
+                p = self.riff(f"{channels}-channels.wav", [(b"fmt ",fmt),(b"data",raw)])
+                q, proposals = audio_scan(p,.02)
+                self.assertEqual(q["sr_hz"],48000)
+                self.assertEqual(q["channels"],channels)
+                self.assertEqual(q["duration_s"],.1)
+                self.assertEqual(proposals,[(0,.1)])
+
+    def test_extra_bytes_outside_riff_rejected(self):
+        p = self.wav("trailing.wav", [1000]*16)
+        p.write_bytes(p.read_bytes() + b"unframed")
+        with self.assertRaisesRegex(ValueError, "outside declared RIFF"):
+            audio_scan(p,.02)
+
+    def test_independent_expected_rate_channels_frames(self):
+        p = self.wav("wrong-expected.wav", [1000]*16000)
+        t = self.table("Begin Time (s)\tEnd Time (s)\tAnnotation\n")
+        manifest = self.manifest(p,t)
+        m = json.loads(manifest.read_text())
+        for i, (name, wrong) in enumerate([("expected_sample_rate_hz",48000), ("expected_channels",2), ("expected_frames",8000)]):
+            m["recordings"][0][name] = wrong
+            manifest.write_text(json.dumps(m))
+            r=run(manifest,self.dir,f"mismatch-{i}")
+            self.assertEqual(r["status"],"quarantine")
+            self.assertIn(name,r["recordings"][0]["checks"][-1]["evidence"]["reason"])
+            del m["recordings"][0][name]
+        m["recordings"][0].update(expected_sample_rate_hz=16000, expected_channels=1, expected_frames=16000)
+        manifest.write_text(json.dumps(m))
+        self.assertEqual(run(manifest,self.dir,"verified-expected")["status"],"completed")
+
+    def test_case_variant_session_ids_cannot_cross_splits(self):
+        m = json.loads(MANIFEST.read_text())
+        m["recordings"][0].update(session_id="s1")
+        m["recordings"].append(dict(m["recordings"][0], recording_id="r2",audio="other.wav",session_id="S1",split="test"))
+        with self.assertRaisesRegex(ValueError,"session crosses"):
+            validate_manifest(m)
+
+    def test_same_pcm_with_different_metadata_cannot_cross_splits(self):
+        data=struct.pack("<h",1000)*16000
+        a=self.riff("a.wav",[(b"fmt ",self.fmt()),(b"data",data)])
+        b=self.riff("b.wav",[(b"JUNK",b"meta"),(b"fmt ",self.fmt()),(b"data",data)])
+        self.assertNotEqual(a.read_bytes(),b.read_bytes())
+        self.assertEqual(audio_scan(a,.02)[0]["pcm_sha256"],audio_scan(b,.02)[0]["pcm_sha256"])
+        t=self.table("Begin Time (s)\tEnd Time (s)\tAnnotation\n0\t1\tx\n")
+        p=self.manifest(a,t)
+        m=json.loads(p.read_text())
+        m["recordings"].append(dict(m["recordings"][0],recording_id="r2",audio=str(b),session_id="different",split="test"))
+        p.write_text(json.dumps(m))
+        result=run(p,self.dir,"pcm-leak")
+        self.assertEqual(result["status"],"quarantine")
+        self.assertEqual(result["checks"][-1]["rule_id"],"PCM_SPLIT_LEAKAGE")
+        self.assertTrue(all("evaluation" not in r for r in result["recordings"]))
+
+    def test_same_pcm_same_split_does_not_trigger_cross_split_leakage(self):
+        data=struct.pack("<h",1000)*16
+        a=self.riff("a.wav",[(b"fmt ",self.fmt()),(b"data",data)])
+        b=self.riff("b.wav",[(b"JUNK",b"meta"),(b"fmt ",self.fmt()),(b"data",data)])
+        t=self.table("Begin Time (s)\tEnd Time (s)\tAnnotation\n")
+        p=self.manifest(a,t)
+        m=json.loads(p.read_text())
+        m["recordings"].append(dict(m["recordings"][0],recording_id="r2",audio=str(b),session_id="different"))
+        p.write_text(json.dumps(m))
+        self.assertEqual(run(p,self.dir,"same-split")["status"],"completed")
+
+    def test_relative_parent_and_absolute_paths_outside_root_rejected(self):
+        a=self.wav("outside.wav",[1000]*16)
+        t=self.table("Begin Time (s)\tEnd Time (s)\tAnnotation\n")
+        folder=self.dir/"bundle";folder.mkdir()
+        inside=folder/"labels.tsv";inside.write_bytes(t.read_bytes())
+        m=json.loads(MANIFEST.read_text())
+        m["recordings"][0].update(audio="../outside.wav",annotations="labels.tsv")
+        p=folder/"manifest.json"
+        for i,n in enumerate(("../outside.wav",str(a))):
+            m["recordings"][0]["audio"]=n
+            p.write_text(json.dumps(m))
+            result=run(p,self.dir,f"escape-{i}")
+            self.assertEqual(result["status"],"quarantine")
+            self.assertIn("escapes authorized input root",result["checks"][-1]["evidence"]["reason"])
+            self.assertEqual(result["recordings"],[])
+        # A trusted operator may explicitly grant a larger root.
+        self.assertEqual(run(p,self.dir,"scoped",input_root=self.dir)["status"],"completed")
+
+    def test_annotation_symlink_escape_rejected(self):
+        a=self.wav("inside.wav",[1000]*16)
+        folder=self.dir/"bundle";folder.mkdir()
+        (folder/"inside.wav").write_bytes(a.read_bytes())
+        t=self.table("Begin Time (s)\tEnd Time (s)\tAnnotation\n")
+        (folder/"linked.tsv").symlink_to(t)
+        m=json.loads(MANIFEST.read_text())
+        m["recordings"][0].update(audio="inside.wav",annotations="linked.tsv")
+        p=folder/"manifest.json";p.write_text(json.dumps(m))
+        result=run(p,self.dir,"symlink")
+        self.assertEqual(result["status"],"quarantine")
+        self.assertIn("escapes authorized input root",result["checks"][-1]["evidence"]["reason"])
+
+    def test_invalid_threshold_writes_quarantine_report(self):
+        for i,bad in enumerate((float("nan"),float("inf"),0,2)):
+            r=run(MANIFEST,self.dir,f"invalid-threshold-{i}",energy_threshold=bad)
+            self.assertEqual(r["status"],"quarantine")
+            self.assertEqual(r["checks"][-1]["rule_id"],"CONFIGURATION")
+            self.assertEqual(json.loads((self.dir/f"invalid-threshold-{i}"/"report.json").read_text())["result_status"],"invalid")
+
+    def test_unsafe_run_id_cli_rejected_without_writing_outside_root(self):
+        out=self.dir/"runs"
+        proc=subprocess.run([sys.executable,"-m","modules.gates_v1.run","--manifest",str(MANIFEST),
+            "--out",str(out),"--run-id","../escape"],cwd=ROOT,capture_output=True,text=True)
+        self.assertEqual(proc.returncode,2)
+        self.assertEqual(json.loads(proc.stderr)["status"],"rejected_invocation")
+        self.assertFalse((self.dir/"escape").exists())
+        self.assertFalse(out.exists())
 
     def test_rook_overlap_and_unknown(self):
         p = self.table("Source\tStart\tEnd\tEvent\tComment\nInc\t0.1\t0.4\t\tuncertain\nPls\t0.2\t0.5\tsing\tgroup\n")

@@ -1,4 +1,4 @@
-# EarthSpeak Gates v0.1.1 — adopt, validate, refine
+# EarthSpeak Gates v0.1.2 — adopt, validate, refine
 
 Status: engineering pilot, not a biological standard or a validated corvid detector.
 This implements a reference-import gate for existing scientific annotations rather than
@@ -9,7 +9,7 @@ reconstructing unverified historical gate specifications.
 From repository root, Python 3.12+ (no external Python dependencies):
 
     python -m unittest discover -s tests -v
-    python -m modules.gates_v1.run --manifest fixtures/gates_v1/mock_manifest.json --out /tmp/earthspeak-gates --run-id mock-001
+    python -m modules.gates_v1.run --manifest fixtures/gates_v1/mock_manifest.json --input-root fixtures --out /tmp/earthspeak-gates --run-id mock-001
 
 For real data, copy the mock manifest outside the repo, replace its details and paths
 with one authorized paired recording and annotation file, and set a new run ID.
@@ -19,6 +19,12 @@ are relative to the supplied file, not an entire multi-file Raven project.
 The pilot accepts 16-bit PCM WAV and preserves channels. Other input formats need a
 separate, documented conversion derivative; preserve original bytes and time origin.
 Use an annotation table with the header even if there are no annotated rows.
+All manifest audio/annotation paths must resolve inside the manifest directory by
+default. A trusted operator can explicitly pass --input-root for a wider directory
+that also contains the manifest (the historical mock fixture uses this). The
+manifest itself cannot enlarge the scope, and resolved escapes including symlinks
+are rejected before input reads. This is a local trust boundary, not an OS sandbox;
+do not run against a concurrently modified or adversarial filesystem.
 
 Set `kind: real`, dataset version, citation, source/rights URLs, actual permission basis,
 intended use, target scope, annotation scope, source origin and explicit use approval.
@@ -64,14 +70,22 @@ completed runs, invalid for quarantined runs; neither is scientific disconfirmat
 No automatic deletion, label replacement or assumption of meaning.
 
 - Manifest: explicit use permission, recording identity, source origin and scope;
-  no session or identical audio hashes across splits.
+  case-insensitive session groups and whole-file hashes cannot cross splits
+  within a manifest. Canonical PCM SHA-256 (independent of RIFF metadata, hashing
+  sample bytes) also detects identical audio content across splits and invalidates
+  the whole run without evaluation metrics. This does not detect edited, resampled,
+  cropped or acoustically similar clips, shared individuals under different IDs,
+  or leakage across separate manifests; audit dataset-wide splits before model training.
 - Audio: decodable PCM, nonempty, rate bounds, valid RIFF chunk extents and
-  padding, one data chunk whose declared byte count is divisible by channel
+  padding, exactly one format and one data chunk, consistent byte rate and block
+  alignment, no extra bytes outside the declared RIFF container, and a data chunk whose declared byte count is divisible by channel
   count times sample width, and exact reads of every frame. Incomplete or
   truncated PCM is quarantined with an explicit AUDIO_INTEGRITY failure; no
   metrics are issued. The rule supports RIFF/WAVE, not RF64 or multiple data
-  chunks. Clipped samples
-  and silence are flags rather than blanket rejection. A fully silent file with
+  chunks. An internally consistent but incorrect sample rate cannot be inferred
+  from the waveform alone; optionally supply independent source metadata in
+  manifest recording fields expected_sample_rate_hz, expected_channels and/or
+  expected_frames. Mismatches quarantine audio. Clipped samples and silence are flags rather than blanket rejection. A fully silent file with
   a reported vocal event is quarantined for review.
 - Segmentation: finite boundaries within actual recording duration, positive
   lengths, accept overlapping intervals, preserve source row and original timeline.
@@ -102,3 +116,12 @@ This is intentionally a local pilot with a deterministic evaluation path. Later
 add a version-pinned detector adapter (Voxaboxen), independent labeled reference,
 a separate non-target/no-event control, and a pre-registered comparison before
 any claims. Preserve positive, negative, invalid and inconclusive outcomes.
+
+## Invocation and approval boundaries
+Invalid finite/nonfinite numeric thresholds with a safe new run ID produce a
+quarantine report. Invalid or unsafe run IDs, reused paths and malformed command
+arguments are rejected before creating an output directory; the CLI exits 2
+(or argparse usage error), by design. Never use an unsafe ID to form a report path.
+Standalone gates treat use_approved as a trusted operator assertion. For
+automated source acquisition, use the catalog-pinned dataset pipeline; neither
+raw manifest flags nor matching checksums prove licensing rights.

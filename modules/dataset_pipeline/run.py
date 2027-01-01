@@ -16,8 +16,10 @@ from pathlib import Path
 
 from modules.gates_v1 import run as gates
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 CATALOG = Path(__file__).resolve().parents[2] / "config" / "dataset_catalog_v1.json"
+# Pin the reviewed policy input, not arbitrary status fields in a local file.
+REVIEWED_CATALOG_SHA256 = "e9b2c71d94b7254da911501ab643da2d28a2428088cf27d9c59771188cf86a3b"
 MAX_FILE = 25 * 1024 * 1024
 MAX_TOTAL = 100 * 1024 * 1024
 MAX_FILES = 100
@@ -349,7 +351,8 @@ def stage(report, name, status, **detail):
     report["events"].append({"stage": name, "status": status, "timestamp": now(), **detail})
 
 
-def run_pipeline(catalog_path, dataset_id, out, run_id, *, local=None, network=False, retry_of=None, fetch=https_get):
+def run_pipeline(catalog_path, dataset_id, out, run_id, *, local=None, network=False, retry_of=None, fetch=https_get,
+                 trusted_catalog_sha256=REVIEWED_CATALOG_SHA256):
     identifier(run_id); identifier(dataset_id)
     out = out.resolve()
     if any((p / ".git" / "HEAD").is_file() or (p / ".git").is_file() for p in (out, *out.parents)):
@@ -373,6 +376,11 @@ def run_pipeline(catalog_path, dataset_id, out, run_id, *, local=None, network=F
         stage(report, active, "started")
         entries, catalog_hash = load_catalog(catalog_path)
         report["catalog_sha256"] = catalog_hash
+        if not isinstance(trusted_catalog_sha256, str) or not HEX64.fullmatch(trusted_catalog_sha256):
+            raise ValueError("trusted catalog digest must be a SHA-256")
+        report["trusted_catalog_sha256"] = trusted_catalog_sha256
+        if catalog_hash != trusted_catalog_sha256:
+            raise ValueError("catalog does not match reviewed policy digest; approval required")
         item = entries[dataset_id]
         dump(dest / "dataset_snapshot.json", item)
         validate_approval(item)
@@ -396,13 +404,25 @@ def run_pipeline(catalog_path, dataset_id, out, run_id, *, local=None, network=F
         for key in manifests:
             result = gates.run(dest / "derived" / f"manifest_{key}.json", dest / "gates", key)
             metrics = [r["evaluation"] for r in result["recordings"] if "evaluation" in r]
-            counts = {name: sum(m[name] for m in metrics) for name in ("reference_count", "proposal_count", "matched_count")}
+            subset = {name: sum(m[name] for m in metrics) for name in ("reference_count", "proposal_count", "matched_count")}
+            expected = {r["recording_id"] for r in manifests[key]["recordings"]}
+            processed = {r["recording_id"] for r in result["recordings"]}
+            accepted = [r["recording_id"] for r in result["recordings"] if r["status"] == "accepted_reference"]
+            quarantined = [r["recording_id"] for r in result["recordings"] if r["status"] != "accepted_reference"]
+            complete = (result["status"] == "completed" and len(metrics) == len(expected) and expected == processed)
+            # Never make a partially evaluated view look like a complete benchmark.
+            counts = subset if complete else {name: None for name in subset}
             path = dest / "gates" / key / "report.json"
             report["gate_runs"][key] = {"status": result["status"], "result_status": result["result_status"],
                 "report": str(path.relative_to(dest)), "report_sha256": gates.digest(path), **counts,
-                "accepted_recordings": [r["recording_id"] for r in result["recordings"] if r["status"] == "accepted_reference"],
-                "quarantined_recordings": [r["recording_id"] for r in result["recordings"] if r["status"] != "accepted_reference"]}
-        good = all(x["status"] == "completed" for x in report["gate_runs"].values())
+                "metric_scope": "complete_view" if complete else "withheld_due_to_quarantine",
+                "coverage": {"expected_recordings": len(expected), "processed_recordings": len(processed),
+                             "evaluated_recordings": len(metrics), "quarantined_recordings": len(quarantined),
+                             "not_processed_recordings": len(expected - processed)},
+                "evaluated_subset_counts": subset if metrics else None,
+                "accepted_recordings": accepted, "quarantined_recordings": quarantined,
+                "not_processed_recordings": sorted(expected - processed)}
+        good = all(x["metric_scope"] == "complete_view" for x in report["gate_runs"].values())
         stage(report, active, "completed" if good else "quarantine")
         if good:
             report.update(status="accepted_reference", result_status="inconclusive")
@@ -426,6 +446,8 @@ def main(argv=None):
     d.add_argument("--out", type=Path, required=True, help="new discovery JSON path")
     r = subs.add_parser("run")
     r.add_argument("--catalog", type=Path, default=CATALOG)
+    r.add_argument("--trusted-catalog-sha256", default=REVIEWED_CATALOG_SHA256,
+                   help="operator-reviewed catalog digest, supplied through a trusted channel")
     r.add_argument("--dataset-id", required=True)
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--run-id", required=True)
@@ -443,7 +465,7 @@ def main(argv=None):
                               "external_status": report["external_status"], "report": str(a.out)}))
             return 2 if report["external_status"] == "failed" else 0
         report = run_pipeline(a.catalog, a.dataset_id, a.out, a.run_id, local=a.source_dir,
-                              network=a.network, retry_of=a.retry_of)
+                              network=a.network, retry_of=a.retry_of, trusted_catalog_sha256=a.trusted_catalog_sha256)
         print(json.dumps({"run_id": a.run_id, "status": report["status"], "gate_runs": report["gate_runs"],
                           "report": str(a.out / a.run_id / "pipeline_report.json")}))
         return 0 if report["status"] == "accepted_reference" else 2
