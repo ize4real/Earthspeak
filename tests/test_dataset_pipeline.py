@@ -52,7 +52,8 @@ class PipelineTests(unittest.TestCase):
 
     def run_it(self, run_id="run", **kwargs):
         return pipeline.run_pipeline(self.catalog, kwargs.pop("dataset_id", "fixture"),
-            self.out, run_id, local=kwargs.pop("local", self.source), **kwargs)
+            self.out, run_id, local=kwargs.pop("local", self.source),
+            trusted_catalog_sha256=kwargs.pop("trusted_catalog_sha256", pipeline.gates.digest(self.catalog)), **kwargs)
 
     def test_native_pair_full_workflow(self):
         result = self.run_it()
@@ -108,12 +109,49 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result["acquisition"][0]["status"], "verified")
         view = result["gate_runs"]["references"]
         self.assertEqual(view["quarantined_recordings"], ["r1"])
-        self.assertEqual(view["matched_count"], 0)
+        self.assertIsNone(view["matched_count"])
+        self.assertEqual(view["metric_scope"], "withheld_due_to_quarantine")
         report = json.loads((self.out / "run" / view["report"]).read_text())
         self.assertNotIn("evaluation", report["recordings"][0])
         self.assertEqual(report["recordings"][0]["checks"][-1]["rule_id"], "AUDIO_INTEGRITY")
         self.assertEqual(report["recordings"][0]["checks"][-1]["status"], "fail")
         self.assertEqual((self.out / "run/source/test.wav").read_bytes(), audio.read_bytes())
+
+    def test_quarantine_withholds_whole_view_counts_and_reports_coverage(self):
+        # One fully valid recording with one perfect match and one malformed recording.
+        (self.source / "ref.tsv").write_text("Begin Time (s)\tEnd Time (s)\tAnnotation\n0\t1\tfixture\n")
+        bad=self.source/"bad.wav"
+        with wave.open(str(bad),"wb") as w:
+            w.setnchannels(2);w.setsampwidth(2);w.setframerate(8000)
+            w.writeframes(array.array("h",[1000,1000,1000]).tobytes())
+        (self.source/"bad.tsv").write_bytes((self.source/"ref.tsv").read_bytes())
+        self.item["source"]["files"]=[self.file(n) for n in ("test.wav","ref.tsv","bad.wav","bad.tsv")]
+        self.item["recordings"].append(dict(self.item["recordings"][0],recording_id="broken",session_id="s2",audio="bad.wav",annotations="bad.tsv"))
+        self.save()
+        result=self.run_it()
+        view=result["gate_runs"]["references"]
+        self.assertEqual(result["status"],"quarantine")
+        self.assertIsNone(view["reference_count"])
+        self.assertIsNone(view["matched_count"])
+        self.assertEqual(view["metric_scope"],"withheld_due_to_quarantine")
+        self.assertEqual(view["coverage"],{"expected_recordings":2,"processed_recordings":2,
+            "evaluated_recordings":1,"quarantined_recordings":1,"not_processed_recordings":0})
+        self.assertEqual(view["evaluated_subset_counts"]["reference_count"],1)
+        self.assertEqual(view["evaluated_subset_counts"]["matched_count"],1)
+
+    def test_unreviewed_catalog_and_changed_approved_catalog_blocked(self):
+        # A file cannot authorize itself just by claiming "approved".
+        result=self.run_it("unreviewed",trusted_catalog_sha256=pipeline.REVIEWED_CATALOG_SHA256)
+        self.assertEqual(result["status"],"quarantine")
+        self.assertEqual(result["acquisition"],[])
+        self.assertIn("reviewed policy digest",result["error"])
+        trusted=pipeline.gates.digest(self.catalog)
+        self.item["approval"]["evidence"]=["https://example.org/fabricated"]
+        self.save()
+        result=self.run_it("tampered-catalog",trusted_catalog_sha256=trusted)
+        self.assertEqual(result["status"],"quarantine")
+        self.assertEqual(result["acquisition"],[])
+        self.assertIn("reviewed policy digest",result["error"])
 
     def test_retry_is_append_only(self):
         first = self.run_it()
